@@ -1,8 +1,1 @@
-"use strict";
-const electron = require("electron");
-electron.contextBridge.exposeInMainWorld("electronAPI", {
-  exportHtml: (htmlContent) => electron.ipcRenderer.invoke("export-html", htmlContent),
-  importHtml: () => electron.ipcRenderer.invoke("import-html"),
-  saveTemplate: (data) => electron.ipcRenderer.invoke("save-template", data),
-  loadTemplate: () => electron.ipcRenderer.invoke("load-template")
-});
+"use strict";const e=require("electron");e.contextBridge.exposeInMainWorld("electronAPI",{exportHtml:t=>e.ipcRenderer.invoke("export-html",t),importHtml:()=>e.ipcRenderer.invoke("import-html"),saveTemplate:t=>e.ipcRenderer.invoke("save-template",t),loadTemplate:()=>e.ipcRenderer.invoke("load-template")});
