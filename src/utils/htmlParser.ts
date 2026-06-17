@@ -1,5 +1,22 @@
 import { v4 as uuidv4 } from 'uuid'
-import type { Template, EmailComponent, ComponentType, ComponentStyles, TextStyles, HeadingStyles } from '../types'
+import type {
+  Template,
+  EmailComponent,
+  HeadingComponent,
+  TextComponent,
+  ImageComponent,
+  ButtonComponent,
+  DividerComponent,
+  TableComponent,
+  TemplateSettings,
+  HeadingStyles,
+  TextStyles,
+  ImageStyles,
+  ButtonStyles,
+  DividerStyles,
+  TableStyles,
+  HeadingLevel,
+} from '../types'
 import {
   defaultHeadingStyles,
   defaultTextStyles,
@@ -9,6 +26,7 @@ import {
   defaultTableStyles,
   defaultTemplateSettings,
 } from '../constants/defaultStyles'
+import { parseInlineStyles, mergeStyles } from './styleUtils'
 
 export function parseHtmlToTemplate(html: string): Template | null {
   try {
@@ -26,16 +44,12 @@ export function parseHtmlToTemplate(html: string): Template | null {
       return null
     }
 
-    const { width, backgroundColor } = extractTemplateSettings(doc, html)
+    const settings = extractTemplateSettings(doc, html)
 
     return {
       id: uuidv4(),
       name: '导入的模板',
-      settings: {
-        ...defaultTemplateSettings,
-        width,
-        backgroundColor,
-      },
+      settings,
       components,
     }
   } catch (e) {
@@ -124,9 +138,11 @@ function collectAllTds(table: Element): Element[] {
   return tds
 }
 
-function extractTemplateSettings(doc: Document, html: string): { width: string; backgroundColor: string } {
+function extractTemplateSettings(doc: Document, html: string): TemplateSettings {
   let width = '600px'
   let backgroundColor = '#f0f0f0'
+  let fontFamily = 'Arial, sans-serif'
+  let bodyPadding = '20px'
 
   const widthSelectors = [
     'table[role="presentation"] table[role="presentation"]',
@@ -177,7 +193,69 @@ function extractTemplateSettings(doc: Document, html: string): { width: string; 
     }
   }
 
-  return { width, backgroundColor }
+  const bodyEl = doc.body
+  if (bodyEl) {
+    const bodyStyles = getStyles(bodyEl)
+    if (bodyStyles.fontFamily) {
+      fontFamily = bodyStyles.fontFamily
+    }
+  }
+
+  const outerTd = doc.querySelector('table[role="presentation"] > tbody > tr > td')
+  if (outerTd) {
+    const tdStyles = getStyles(outerTd)
+    if (tdStyles.padding) {
+      bodyPadding = tdStyles.padding
+    }
+  }
+
+  return {
+    ...defaultTemplateSettings,
+    width,
+    backgroundColor,
+    fontFamily,
+    bodyPadding,
+  }
+}
+
+function getStyles(el: Element): Record<string, string> {
+  const inlineStyles = parseInlineStyles(el.getAttribute('style') || '')
+
+  if (el.hasAttribute('align')) {
+    const align = el.getAttribute('align')
+    if (align && !inlineStyles.textAlign) {
+      inlineStyles.textAlign = align
+    }
+  }
+
+  if (el.hasAttribute('width') && !inlineStyles.width) {
+    const w = el.getAttribute('width')
+    if (w) {
+      inlineStyles.width = w.includes('px') || w.includes('%') ? w : `${w}px`
+    }
+  }
+
+  if (el.hasAttribute('bgcolor') && !inlineStyles.backgroundColor) {
+    inlineStyles.backgroundColor = el.getAttribute('bgcolor') || ''
+  }
+
+  if (el.tagName.toLowerCase() === 'font') {
+    if (el.hasAttribute('color') && !inlineStyles.color) {
+      inlineStyles.color = el.getAttribute('color') || ''
+    }
+    if (el.hasAttribute('face') && !inlineStyles.fontFamily) {
+      inlineStyles.fontFamily = el.getAttribute('face') || ''
+    }
+    if (el.hasAttribute('size') && !inlineStyles.fontSize) {
+      const sizeMap: Record<string, string> = {
+        '1': '10px', '2': '12px', '3': '14px', '4': '16px',
+        '5': '18px', '6': '24px', '7': '32px',
+      }
+      inlineStyles.fontSize = sizeMap[el.getAttribute('size') || ''] || '14px'
+    }
+  }
+
+  return inlineStyles
 }
 
 function parseContainerRecursive(container: Element, components: EmailComponent[]) {
@@ -207,14 +285,15 @@ function parseContainerRecursive(container: Element, components: EmailComponent[
     }
 
     const el = node as Element
+    const tagName = el.tagName.toLowerCase()
 
-    if (skipNextAnchor && el.tagName.toLowerCase() === 'a') {
+    if (skipNextAnchor && tagName === 'a') {
       skipNextAnchor = false
       continue
     }
     if (skipNextAnchor) {
-      const isWrapperDiv = el.tagName.toLowerCase() === 'div' || el.tagName.toLowerCase() === 'td' || el.tagName.toLowerCase() === 'span'
-      if (isWrapperDiv) {
+      const isWrapper = ['div', 'td', 'span', 'p'].includes(tagName)
+      if (isWrapper) {
         const innerAnchor = el.querySelector('a')
         const onlyAnchor = !hasChildElementsExcept(el, ['a', 'br', 'span', 'strong', 'em', 'b', 'i'])
         if (innerAnchor && onlyAnchor) {
@@ -226,7 +305,6 @@ function parseContainerRecursive(container: Element, components: EmailComponent[
     skipNextAnchor = false
 
     const parsed = parseAnyElement(el)
-
     if (parsed) {
       if (Array.isArray(parsed)) {
         components.push(...parsed)
@@ -240,7 +318,7 @@ function parseContainerRecursive(container: Element, components: EmailComponent[
 function parseAnyElement(el: Element): EmailComponent | EmailComponent[] | null {
   const tagName = el.tagName.toLowerCase()
 
-  if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tagName)) {
+  if (/^h[1-6]$/.test(tagName)) {
     return parseHeading(el)
   }
 
@@ -260,10 +338,7 @@ function parseAnyElement(el: Element): EmailComponent | EmailComponent[] | null 
     return parseTableOrLayout(el)
   }
 
-  if (tagName === 'p' || tagName === 'div' || tagName === 'td' || tagName === 'span' ||
-      tagName === 'strong' || tagName === 'b' || tagName === 'em' || tagName === 'i' ||
-      tagName === 'font' || tagName === 'li' || tagName === 'ul' || tagName === 'ol' ||
-      tagName === 'center' || tagName === 'section' || tagName === 'article') {
+  if (['p', 'div', 'td', 'span', 'strong', 'b', 'em', 'i', 'font', 'li', 'ul', 'ol', 'center', 'section', 'article'].includes(tagName)) {
     return parseContainerElement(el)
   }
 
@@ -272,6 +347,7 @@ function parseAnyElement(el: Element): EmailComponent | EmailComponent[] | null 
 
 function parseContainerElement(el: Element): EmailComponent | EmailComponent[] | null {
   const tagName = el.tagName.toLowerCase()
+  const elementStyles = getStyles(el)
 
   const childElements = Array.from(el.children)
   const hasChildElements = childElements.length > 0
@@ -301,23 +377,19 @@ function parseContainerElement(el: Element): EmailComponent | EmailComponent[] |
   }
 
   if (tagName === 'ul' || tagName === 'ol') {
-    return parseList(el)
+    return parseList(el, elementStyles)
   }
 
   if (tagName === 'li') {
-    return parseText(el)
+    return createTextComponent(textContent, elementStyles)
   }
 
   if (!hasChildElements && textContent) {
+    const comp = createTextComponent(textContent, elementStyles)
     if (tagName === 'strong' || tagName === 'b') {
-      const comp = parseText(el)
-      ;(comp.styles as TextStyles).fontWeight = 'bold'
-      return comp
+      comp.styles.fontWeight = 'bold'
     }
-    if (tagName === 'em' || tagName === 'i') {
-      return parseText(el)
-    }
-    return parseText(el)
+    return comp
   }
 
   if (hasChildElements) {
@@ -329,7 +401,7 @@ function parseContainerElement(el: Element): EmailComponent | EmailComponent[] |
   }
 
   if (textContent && textContent.length > 0) {
-    return parseText(el)
+    return createTextComponent(textContent, elementStyles)
   }
 
   return null
@@ -340,22 +412,17 @@ function hasChildElementsExcept(el: Element, allowedTags: string[]): boolean {
   return children.some((c) => !allowedTags.includes(c.tagName.toLowerCase()))
 }
 
-function parseList(el: Element): EmailComponent {
+function parseList(el: Element, baseStyles: Record<string, string>): TextComponent {
   const items = Array.from(el.querySelectorAll(':scope > li'))
   const isOrdered = el.tagName.toLowerCase() === 'ol'
   const lines = items.map((li, i) => {
     const prefix = isOrdered ? `${i + 1}. ` : '• '
     return prefix + (li.textContent?.trim() || '')
   })
-  return createTextComponent(lines.join('\n'), getStyles(el))
+  return createTextComponent(lines.join('\n'), baseStyles)
 }
 
-function parseButtonFromAnchor(anchor: Element): EmailComponent {
-  const container = anchor.parentElement || anchor
-  return parseButton(container, anchor)
-}
-
-function parseVmlButton(comment: Comment, container: Element): EmailComponent | null {
+function parseVmlButton(comment: Comment, container: Element): ButtonComponent | null {
   const text = comment.textContent || ''
   if (!text.includes('v:roundrect')) return null
 
@@ -366,26 +433,63 @@ function parseVmlButton(comment: Comment, container: Element): EmailComponent | 
   const fontWeightMatch = text.match(/font-weight:([^;]+);/)
   const contentMatch = text.match(/<center[^>]*>([\s\S]*?)<\/center>/) ||
                        text.match(/>([^<]+)<\/center>/)
+  const hrefMatch = text.match(/href="([^"]+)"/)
 
   const containerStyles = getStyles(container)
+
+  const styles: ButtonStyles = {
+    ...defaultButtonStyles,
+    backgroundColor: colorMatch?.[1] || defaultButtonStyles.backgroundColor,
+    color: textColorMatch?.[1]?.trim() || defaultButtonStyles.color,
+    fontSize: fontSizeMatch?.[1]?.trim() || defaultButtonStyles.fontSize,
+    fontFamily: fontFamilyMatch?.[1]?.trim() || defaultButtonStyles.fontFamily,
+    fontWeight: fontWeightMatch?.[1]?.trim() || defaultButtonStyles.fontWeight,
+    textAlign: (containerStyles.textAlign as any) || defaultButtonStyles.textAlign,
+    marginTop: containerStyles.marginTop || defaultButtonStyles.marginTop,
+    marginBottom: containerStyles.marginBottom || defaultButtonStyles.marginBottom,
+    marginLeft: containerStyles.marginLeft || defaultButtonStyles.marginLeft,
+    marginRight: containerStyles.marginRight || defaultButtonStyles.marginRight,
+  }
 
   return {
     id: uuidv4(),
     type: 'button',
-    content: contentMatch?.[1]?.trim() || '按钮',
-    styles: {
-      ...defaultButtonStyles,
-      backgroundColor: colorMatch?.[1] || '#4a90d9',
-      color: textColorMatch?.[1]?.trim() || '#ffffff',
-      fontSize: fontSizeMatch?.[1]?.trim() || '14px',
-      fontFamily: fontFamilyMatch?.[1]?.trim() || 'Arial, sans-serif',
-      fontWeight: fontWeightMatch?.[1]?.trim() || 'bold',
-      textAlign: (containerStyles.textAlign as any) || 'center',
-      marginTop: containerStyles.marginTop || '0px',
-      marginBottom: containerStyles.marginBottom || '16px',
-      marginLeft: containerStyles.marginLeft || '0px',
-      marginRight: containerStyles.marginRight || '0px',
-    } as ComponentStyles,
+    content: {
+      text: contentMatch?.[1]?.trim() || '按钮',
+      href: hrefMatch?.[1] || '#',
+    },
+    styles,
+  }
+}
+
+function parseButtonFromAnchor(anchor: Element): ButtonComponent {
+  const container = anchor.parentElement || anchor
+  return parseButton(container, anchor)
+}
+
+function parseButton(container: Element, anchor: Element): ButtonComponent {
+  const containerStyles = getStyles(container)
+  const btnStyles = getStyles(anchor)
+
+  const text = anchor.textContent?.trim() || '按钮'
+  const href = anchor.getAttribute('href') || '#'
+
+  const merged = mergeStyles(defaultButtonStyles as unknown as Record<string, string>, btnStyles)
+  const styles: ButtonStyles = {
+    ...defaultButtonStyles,
+    ...merged,
+    textAlign: (containerStyles.textAlign as any) || defaultButtonStyles.textAlign,
+    marginTop: containerStyles.marginTop || defaultButtonStyles.marginTop,
+    marginBottom: containerStyles.marginBottom || defaultButtonStyles.marginBottom,
+    marginLeft: containerStyles.marginLeft || defaultButtonStyles.marginLeft,
+    marginRight: containerStyles.marginRight || defaultButtonStyles.marginRight,
+  } as ButtonStyles
+
+  return {
+    id: uuidv4(),
+    type: 'button',
+    content: { text, href },
+    styles,
   }
 }
 
@@ -417,85 +521,10 @@ function parseTableOrLayout(el: Element): EmailComponent | EmailComponent[] | nu
   return parseTable(el)
 }
 
-function createTextComponent(text: string, baseStyles: Record<string, string>): EmailComponent {
-  return {
-    id: uuidv4(),
-    type: 'text',
-    content: text,
-    styles: {
-      ...defaultTextStyles,
-      fontSize: baseStyles.fontSize || '14px',
-      fontWeight: baseStyles.fontWeight || 'normal',
-      color: baseStyles.color || '#555555',
-      fontFamily: baseStyles.fontFamily || 'Arial, sans-serif',
-      lineHeight: baseStyles.lineHeight || '1.6',
-      textAlign: (baseStyles.textAlign as any) || 'left',
-      marginTop: baseStyles.marginTop || '0px',
-      marginBottom: baseStyles.marginBottom || '16px',
-      marginLeft: baseStyles.marginLeft || '0px',
-      marginRight: baseStyles.marginRight || '0px',
-      backgroundColor: baseStyles.backgroundColor || 'transparent',
-    } as ComponentStyles,
-  }
-}
-
-function getStyles(el: Element): Record<string, string> {
-  const style = el.getAttribute('style') || ''
-  const styles: Record<string, string> = {}
-
-  const declarations = style.split(';').filter((d) => d.trim())
-  for (const decl of declarations) {
-    const colonIdx = decl.indexOf(':')
-    if (colonIdx === -1) continue
-    const prop = decl.substring(0, colonIdx).trim().toLowerCase()
-    const value = decl.substring(colonIdx + 1).trim()
-    if (prop && value) {
-      const camelProp = prop.replace(/-([a-z])/g, (_, c) => c.toUpperCase())
-      styles[camelProp] = value
-    }
-  }
-
-  if (el.hasAttribute('align')) {
-    const align = el.getAttribute('align')
-    if (align && !styles.textAlign) {
-      styles.textAlign = align
-    }
-  }
-
-  if (el.hasAttribute('width') && !styles.width) {
-    const w = el.getAttribute('width')
-    if (w) {
-      styles.width = w.includes('px') || w.includes('%') ? w : `${w}px`
-    }
-  }
-
-  if (el.hasAttribute('bgcolor') && !styles.backgroundColor) {
-    styles.backgroundColor = el.getAttribute('bgcolor') || ''
-  }
-
-  if (el.tagName.toLowerCase() === 'font') {
-    if (el.hasAttribute('color') && !styles.color) {
-      styles.color = el.getAttribute('color') || ''
-    }
-    if (el.hasAttribute('face') && !styles.fontFamily) {
-      styles.fontFamily = el.getAttribute('face') || ''
-    }
-    if (el.hasAttribute('size') && !styles.fontSize) {
-      const sizeMap: Record<string, string> = {
-        '1': '10px', '2': '12px', '3': '14px', '4': '16px',
-        '5': '18px', '6': '24px', '7': '32px',
-      }
-      styles.fontSize = sizeMap[el.getAttribute('size') || ''] || '14px'
-    }
-  }
-
-  return styles
-}
-
-function parseHeading(el: Element): EmailComponent {
-  const styles = getStyles(el)
+function parseHeading(el: Element): HeadingComponent {
+  const elementStyles = getStyles(el)
   const tagName = el.tagName.toLowerCase()
-  let level: 'h1' | 'h2' | 'h3' = 'h2'
+  let level: HeadingLevel = 'h2'
   if (tagName === 'h1') level = 'h1'
   else if (tagName === 'h3') level = 'h3'
 
@@ -507,191 +536,150 @@ function parseHeading(el: Element): EmailComponent {
   content = content.replace(/<br\s*\/?>/gi, '\n')
   const tmp = document.createElement('div')
   tmp.innerHTML = content
-  content = tmp.textContent || ''
+  const text = tmp.textContent || ''
+
+  const styles: HeadingStyles = {
+    ...defaultHeadingStyles,
+    ...elementStyles,
+    level,
+    fontSize: elementStyles.fontSize || fontSizeMap[tagName] || defaultHeadingStyles.fontSize,
+  } as HeadingStyles
 
   return {
     id: uuidv4(),
     type: 'heading',
-    content: content || '标题',
-    styles: {
-      ...defaultHeadingStyles,
-      fontSize: styles.fontSize || fontSizeMap[tagName] || '28px',
-      fontWeight: styles.fontWeight || 'bold',
-      color: styles.color || '#333333',
-      fontFamily: styles.fontFamily || 'Arial, sans-serif',
-      textAlign: (styles.textAlign as any) || 'left',
-      marginTop: styles.marginTop || '0px',
-      marginBottom: styles.marginBottom || '16px',
-      marginLeft: styles.marginLeft || '0px',
-      marginRight: styles.marginRight || '0px',
-      backgroundColor: styles.backgroundColor || 'transparent',
-      level,
-    } as ComponentStyles,
+    content: { text },
+    styles,
   }
 }
 
-function parseText(el: Element): EmailComponent {
-  const styles = getStyles(el)
-
-  let content = el.innerHTML
-  content = content.replace(/<br\s*\/?>/gi, '\n')
-  const tmp = document.createElement('div')
-  tmp.innerHTML = content
-  content = tmp.textContent || ''
+function createTextComponent(text: string, baseStyles: Record<string, string>): TextComponent {
+  const styles: TextStyles = {
+    ...defaultTextStyles,
+    ...baseStyles,
+  } as TextStyles
 
   return {
     id: uuidv4(),
     type: 'text',
-    content: content || '',
-    styles: {
-      ...defaultTextStyles,
-      fontSize: styles.fontSize || '14px',
-      fontWeight: styles.fontWeight || 'normal',
-      color: styles.color || '#555555',
-      fontFamily: styles.fontFamily || 'Arial, sans-serif',
-      lineHeight: styles.lineHeight || '1.6',
-      textAlign: (styles.textAlign as any) || 'left',
-      marginTop: styles.marginTop || '0px',
-      marginBottom: styles.marginBottom || '16px',
-      marginLeft: styles.marginLeft || '0px',
-      marginRight: styles.marginRight || '0px',
-      backgroundColor: styles.backgroundColor || 'transparent',
-    } as ComponentStyles,
+    content: { text },
+    styles,
   }
 }
 
-function parseImage(container: Element, img: Element): EmailComponent {
+function parseImage(container: Element, img: Element): ImageComponent {
   const containerStyles = getStyles(container)
   const imgStyles = getStyles(img)
 
   const src = img.getAttribute('src') || ''
+  const alt = img.getAttribute('alt') || '图片'
   const width = img.getAttribute('width')
   const height = img.getAttribute('height')
+
+  const merged = mergeStyles(defaultImageStyles as unknown as Record<string, string>, imgStyles)
+  const styles: ImageStyles = {
+    ...defaultImageStyles,
+    ...merged,
+    width: imgStyles.width || (width ? (width.includes('px') || width.includes('%') ? width : `${width}px`) : defaultImageStyles.width),
+    height: imgStyles.height || (height ? (height.includes('px') || height.includes('%') ? height : `${height}px`) : defaultImageStyles.height),
+    textAlign: (containerStyles.textAlign as any) || defaultImageStyles.textAlign,
+    marginTop: containerStyles.marginTop || defaultImageStyles.marginTop,
+    marginBottom: containerStyles.marginBottom || defaultImageStyles.marginBottom,
+    marginLeft: containerStyles.marginLeft || defaultImageStyles.marginLeft,
+    marginRight: containerStyles.marginRight || defaultImageStyles.marginRight,
+    backgroundColor: containerStyles.backgroundColor || defaultImageStyles.backgroundColor,
+  } as ImageStyles
 
   return {
     id: uuidv4(),
     type: 'image',
-    content: src,
-    styles: {
-      ...defaultImageStyles,
-      width: imgStyles.width || (width ? (width.includes('px') || width.includes('%') ? width : `${width}px`) : '100%'),
-      height: imgStyles.height || (height ? (height.includes('px') || height.includes('%') ? height : `${height}px`) : 'auto'),
-      borderRadius: imgStyles.borderRadius || '0px',
-      textAlign: (containerStyles.textAlign as any) || 'center',
-      marginTop: containerStyles.marginTop || '0px',
-      marginBottom: containerStyles.marginBottom || '16px',
-      marginLeft: containerStyles.marginLeft || '0px',
-      marginRight: containerStyles.marginRight || '0px',
-      backgroundColor: containerStyles.backgroundColor || 'transparent',
-    } as ComponentStyles,
+    content: { src, alt },
+    styles,
   }
 }
 
-function parseButton(container: Element, btn: Element): EmailComponent {
-  const containerStyles = getStyles(container)
-  const btnStyles = getStyles(btn)
+function parseDivider(el: Element): DividerComponent {
+  const elementStyles = getStyles(el)
 
-  let content = btn.innerHTML
-  const tmp = document.createElement('div')
-  tmp.innerHTML = content
-  content = tmp.textContent?.trim() || ''
-
-  return {
-    id: uuidv4(),
-    type: 'button',
-    content: content || '按钮',
-    styles: {
-      ...defaultButtonStyles,
-      fontSize: btnStyles.fontSize || '14px',
-      fontWeight: btnStyles.fontWeight || 'bold',
-      color: btnStyles.color || '#ffffff',
-      fontFamily: btnStyles.fontFamily || 'Arial, sans-serif',
-      backgroundColor: btnStyles.backgroundColor || '#4a90d9',
-      borderRadius: btnStyles.borderRadius || '4px',
-      paddingTop: btnStyles.paddingTop || '12px',
-      paddingBottom: btnStyles.paddingBottom || '12px',
-      paddingLeft: btnStyles.paddingLeft || '24px',
-      paddingRight: btnStyles.paddingRight || '24px',
-      borderWidth: btnStyles.borderWidth || '0px',
-      borderColor: btnStyles.borderColor || 'transparent',
-      textAlign: (containerStyles.textAlign as any) || 'center',
-      marginTop: containerStyles.marginTop || '0px',
-      marginBottom: containerStyles.marginBottom || '16px',
-      marginLeft: containerStyles.marginLeft || '0px',
-      marginRight: containerStyles.marginRight || '0px',
-    } as ComponentStyles,
+  const styles: DividerStyles = {
+    ...defaultDividerStyles,
+    borderWidth: elementStyles.borderTopWidth || elementStyles.borderWidth || defaultDividerStyles.borderWidth,
+    borderColor: elementStyles.borderTopColor || elementStyles.borderColor || defaultDividerStyles.borderColor,
+    borderStyle: (elementStyles.borderTopStyle || elementStyles.borderStyle || defaultDividerStyles.borderStyle) as any,
+    marginTop: elementStyles.marginTop || defaultDividerStyles.marginTop,
+    marginBottom: elementStyles.marginBottom || defaultDividerStyles.marginBottom,
+    marginLeft: elementStyles.marginLeft || defaultDividerStyles.marginLeft,
+    marginRight: elementStyles.marginRight || defaultDividerStyles.marginRight,
+    backgroundColor: elementStyles.backgroundColor || defaultDividerStyles.backgroundColor,
   }
-}
-
-function parseDivider(el: Element): EmailComponent {
-  const styles = getStyles(el)
 
   return {
     id: uuidv4(),
     type: 'divider',
-    content: '',
-    styles: {
-      ...defaultDividerStyles,
-      borderWidth: styles.borderTopWidth || styles.borderWidth || '1px',
-      borderColor: styles.borderTopColor || styles.borderColor || '#e0e0e0',
-      borderStyle: (styles.borderTopStyle || styles.borderStyle || 'solid') as any,
-      marginTop: styles.marginTop || '16px',
-      marginBottom: styles.marginBottom || '16px',
-      marginLeft: styles.marginLeft || '0px',
-      marginRight: styles.marginRight || '0px',
-      backgroundColor: styles.backgroundColor || 'transparent',
-    } as ComponentStyles,
+    content: {},
+    styles,
   }
 }
 
-function parseTable(el: Element): EmailComponent {
-  const styles = getStyles(el)
-
-  const rows: string[] = []
+function parseTable(el: Element): TableComponent {
+  const tableStyles = getStyles(el)
 
   const allRows = Array.from(el.querySelectorAll('tr'))
+  const headers: string[] = []
+  const rows: string[][] = []
+
   if (allRows.length === 0) {
-    return createTextComponent('', styles)
+    return {
+      id: uuidv4(),
+      type: 'table',
+      content: { headers: [''], rows: [] },
+      styles: { ...defaultTableStyles },
+    }
   }
 
-  allRows.forEach((row) => {
+  const hasTh = el.querySelector('th') !== null
+
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i]
     const cells = Array.from(row.children).filter(
       (c) => c.tagName.toLowerCase() === 'th' || c.tagName.toLowerCase() === 'td'
     )
-    if (cells.length === 0) return
+    if (cells.length === 0) continue
 
     const cellTexts = cells.map((cell) => {
       let text = cell.innerHTML
       text = text.replace(/<br\s*\/?>/gi, ' ')
       const tmp = document.createElement('div')
       tmp.innerHTML = text
-      return (tmp.textContent || '').trim().replace(/,/g, '，')
+      return (tmp.textContent || '').trim()
     })
-    rows.push(cellTexts.join(','))
-  })
 
-  const firstTh = el.querySelector('th') || el.querySelector('td')
-  const thStyles = firstTh ? getStyles(firstTh) : {}
+    if (i === 0 && hasTh) {
+      headers.push(...cellTexts)
+    } else if (i === 0 && !hasTh) {
+      headers.push(...cellTexts)
+    } else {
+      rows.push(cellTexts)
+    }
+  }
+
+  const firstCell = el.querySelector('th') || el.querySelector('td')
+  const cellStyles = firstCell ? getStyles(firstCell) : {}
+
+  const styles: TableStyles = {
+    ...defaultTableStyles,
+    ...tableStyles,
+    borderWidth: cellStyles.borderWidth || tableStyles.borderWidth || defaultTableStyles.borderWidth,
+    borderColor: cellStyles.borderColor || tableStyles.borderColor || defaultTableStyles.borderColor,
+    headerBackgroundColor: cellStyles.backgroundColor || defaultTableStyles.headerBackgroundColor,
+    headerTextColor: cellStyles.color || defaultTableStyles.headerTextColor,
+    cellPadding: cellStyles.padding || (firstCell?.getAttribute('cellpadding') ? `${firstCell?.getAttribute('cellpadding')}px` : defaultTableStyles.cellPadding),
+  } as TableStyles
 
   return {
     id: uuidv4(),
     type: 'table',
-    content: rows.join('\n'),
-    styles: {
-      ...defaultTableStyles,
-      fontSize: styles.fontSize || '13px',
-      fontFamily: styles.fontFamily || 'Arial, sans-serif',
-      borderWidth: thStyles.borderWidth || styles.borderWidth || '1px',
-      borderColor: thStyles.borderColor || styles.borderColor || '#dddddd',
-      headerBackgroundColor: thStyles.backgroundColor || '#f5f5f5',
-      headerTextColor: thStyles.color || '#333333',
-      cellPadding: thStyles.padding || (firstTh?.getAttribute('padding') ? `${firstTh?.getAttribute('padding')}px` : '8px'),
-      textAlign: (styles.textAlign as any) || 'left',
-      marginTop: styles.marginTop || '0px',
-      marginBottom: styles.marginBottom || '16px',
-      marginLeft: styles.marginLeft || '0px',
-      marginRight: styles.marginRight || '0px',
-      backgroundColor: styles.backgroundColor || 'transparent',
-    } as ComponentStyles,
+    content: { headers, rows },
+    styles,
   }
 }

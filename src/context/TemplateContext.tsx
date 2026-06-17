@@ -1,15 +1,7 @@
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react'
 import { v4 as uuidv4 } from 'uuid'
 import type { EmailComponent, Template, ComponentType, ComponentStyles } from '../types'
-import {
-  defaultHeadingStyles,
-  defaultTextStyles,
-  defaultImageStyles,
-  defaultButtonStyles,
-  defaultDividerStyles,
-  defaultTableStyles,
-  defaultTemplateSettings,
-} from '../constants/defaultStyles'
+import { createDefaultComponent, defaultTemplateSettings } from '../constants/defaultStyles'
 
 interface TemplateContextType {
   template: Template
@@ -34,55 +26,13 @@ const createNewTemplate = (): Template => ({
   components: [],
 })
 
-function getDefaultContent(type: ComponentType): string {
-  switch (type) {
-    case 'heading':
-      return '邮件标题'
-    case 'text':
-      return '这是一段示例文本，您可以在此处输入邮件内容。支持 {{变量名}} 形式的占位符。'
-    case 'image':
-      return 'https://picsum.photos/600/200'
-    case 'button':
-      return '点击了解更多'
-    case 'divider':
-      return ''
-    case 'table':
-      return '产品,价格,数量\n商品A,¥99,2\n商品B,¥199,1'
-    default:
-      return ''
-  }
-}
-
-function getDefaultStyles(type: ComponentType): ComponentStyles {
-  switch (type) {
-    case 'heading':
-      return { ...defaultHeadingStyles }
-    case 'text':
-      return { ...defaultTextStyles }
-    case 'image':
-      return { ...defaultImageStyles }
-    case 'button':
-      return { ...defaultButtonStyles }
-    case 'divider':
-      return { ...defaultDividerStyles }
-    case 'table':
-      return { ...defaultTableStyles }
-    default:
-      return { ...defaultTextStyles }
-  }
-}
-
 export function TemplateProvider({ children }: { children: ReactNode }) {
   const [template, setTemplate] = useState<Template>(createNewTemplate())
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null)
 
   const addComponent = useCallback((type: ComponentType, index?: number) => {
-    const newComponent: EmailComponent = {
-      id: uuidv4(),
-      type,
-      content: getDefaultContent(type),
-      styles: getDefaultStyles(type),
-    }
+    const createFn = createDefaultComponent as (t: ComponentType) => EmailComponent
+    const newComponent = createFn(type)
 
     setTemplate((prev) => {
       const newComponents = [...prev.components]
@@ -101,7 +51,7 @@ export function TemplateProvider({ children }: { children: ReactNode }) {
     setTemplate((prev) => ({
       ...prev,
       components: prev.components.map((c) =>
-        c.id === id ? { ...c, ...updates } : c
+        c.id === id ? { ...c, ...updates } as EmailComponent : c
       ),
     }))
   }, [])
@@ -110,7 +60,7 @@ export function TemplateProvider({ children }: { children: ReactNode }) {
     setTemplate((prev) => ({
       ...prev,
       components: prev.components.map((c) =>
-        c.id === id ? { ...c, styles: { ...c.styles, ...styles } } : c
+        c.id === id ? { ...c, styles: { ...c.styles, ...styles } } as EmailComponent : c
       ),
     }))
   }, [])

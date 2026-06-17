@@ -1,4 +1,21 @@
-import type { HeadingStyles, TextStyles, ImageStyles, ButtonStyles, DividerStyles, TableStyles, TemplateSettings } from '../types'
+import { v4 as uuidv4 } from 'uuid'
+import type {
+  HeadingStyles,
+  TextStyles,
+  ImageStyles,
+  ButtonStyles,
+  DividerStyles,
+  TableStyles,
+  TemplateSettings,
+  EmailComponent,
+  ComponentType,
+  HeadingComponent,
+  TextComponent,
+  ImageComponent,
+  ButtonComponent,
+  DividerComponent,
+  TableComponent,
+} from '../types'
 
 export const defaultBaseStyles = {
   marginTop: '0px',
@@ -81,4 +98,66 @@ export const defaultTemplateSettings: TemplateSettings = {
   backgroundColor: '#f0f0f0',
   fontFamily: 'Arial, sans-serif',
   bodyPadding: '20px',
+}
+
+export function createDefaultComponent(type: 'heading'): HeadingComponent
+export function createDefaultComponent(type: 'text'): TextComponent
+export function createDefaultComponent(type: 'image'): ImageComponent
+export function createDefaultComponent(type: 'button'): ButtonComponent
+export function createDefaultComponent(type: 'divider'): DividerComponent
+export function createDefaultComponent(type: 'table'): TableComponent
+export function createDefaultComponent(type: ComponentType): EmailComponent {
+  const id = uuidv4()
+  switch (type) {
+    case 'heading':
+      return {
+        id,
+        type: 'heading',
+        content: { text: '标题' },
+        styles: { ...defaultHeadingStyles },
+      }
+    case 'text':
+      return {
+        id,
+        type: 'text',
+        content: { text: '在此输入文本内容，支持 {{变量名}} 占位符。' },
+        styles: { ...defaultTextStyles },
+      }
+    case 'image':
+      return {
+        id,
+        type: 'image',
+        content: { src: 'https://picsum.photos/600/200', alt: '图片' },
+        styles: { ...defaultImageStyles },
+      }
+    case 'button':
+      return {
+        id,
+        type: 'button',
+        content: { text: '立即查看', href: '#' },
+        styles: { ...defaultButtonStyles },
+      }
+    case 'divider':
+      return {
+        id,
+        type: 'divider',
+        content: {},
+        styles: { ...defaultDividerStyles },
+      }
+    case 'table':
+      return {
+        id,
+        type: 'table',
+        content: {
+          headers: ['表头1', '表头2', '表头3'],
+          rows: [
+            ['数据1', '数据2', '数据3'],
+            ['数据4', '数据5', '数据6'],
+          ],
+        },
+        styles: { ...defaultTableStyles },
+      }
+    default:
+      throw new Error(`Unknown component type: ${type}`)
+  }
 }

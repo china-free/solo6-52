@@ -1,71 +1,88 @@
-import type { EmailComponent, HeadingStyles, TextStyles, ImageStyles, ButtonStyles, DividerStyles, TableStyles } from '../types'
+import type {
+  EmailComponent,
+  HeadingComponent,
+  TextComponent,
+  ImageComponent,
+  ButtonComponent,
+  DividerComponent,
+  TableComponent,
+} from '../types'
 import { stylesToReact } from '../utils/styleUtils'
+import { isHeadingComponent, isTextComponent, isImageComponent, isButtonComponent, isDividerComponent, isTableComponent } from '../types'
 
 interface Props {
   component: EmailComponent
 }
 
 export function EmailComponentRenderer({ component }: Props) {
-  switch (component.type) {
-    case 'heading':
-      return <HeadingRenderer component={component} />
-    case 'text':
-      return <TextRenderer component={component} />
-    case 'image':
-      return <ImageRenderer component={component} />
-    case 'button':
-      return <ButtonRenderer component={component} />
-    case 'divider':
-      return <DividerRenderer component={component} />
-    case 'table':
-      return <TableRenderer component={component} />
-    default:
-      return null
+  if (isHeadingComponent(component)) {
+    return <HeadingRenderer component={component} />
   }
+  if (isTextComponent(component)) {
+    return <TextRenderer component={component} />
+  }
+  if (isImageComponent(component)) {
+    return <ImageRenderer component={component} />
+  }
+  if (isButtonComponent(component)) {
+    return <ButtonRenderer component={component} />
+  }
+  if (isDividerComponent(component)) {
+    return <DividerRenderer component={component} />
+  }
+  if (isTableComponent(component)) {
+    return <TableRenderer component={component} />
+  }
+  return null
 }
 
-function HeadingRenderer({ component }: { component: EmailComponent }) {
-  const styles = component.styles as HeadingStyles
-  const style = stylesToReact(styles)
-  const Tag = styles.level
-
-  return <Tag style={style}>{component.content || '标题'}</Tag>
+function renderVariables(text: string) {
+  const parts = text.split(/(\{\{[^}]+\}\})/g)
+  return parts.map((part, i) => {
+    if (part.match(/^\{\{.+\}\}$/)) {
+      return (
+        <span key={i} className="variable-tag">
+          {part}
+        </span>
+      )
+    }
+    return <span key={i}>{part}</span>
+  })
 }
 
-function TextRenderer({ component }: { component: EmailComponent }) {
-  const styles = component.styles as TextStyles
-  const style = stylesToReact(styles)
+function HeadingRenderer({ component }: { component: HeadingComponent }) {
+  const style = stylesToReact(component.styles)
+  const Tag = component.styles.level
 
-  const renderContent = (text: string) => {
-    const parts = text.split(/(\{\{[^}]+\}\})/g)
-    return parts.map((part, i) => {
-      if (part.match(/^\{\{.+\}\}$/)) {
-        return (
-          <span key={i} className="variable-tag">
-            {part}
-          </span>
-        )
-      }
-      return <span key={i}>{part}</span>
-    })
-  }
+  return <Tag style={style}>{renderVariables(component.content.text || '标题')}</Tag>
+}
+
+function TextRenderer({ component }: { component: TextComponent }) {
+  const style = stylesToReact(component.styles)
+  const text = component.content.text || '文本内容'
+
+  const lines = text.split('\n')
 
   return (
     <p style={style}>
-      {component.content ? renderContent(component.content) : '文本内容'}
+      {lines.map((line, i) => (
+        <span key={i}>
+          {renderVariables(line)}
+          {i < lines.length - 1 && <br />}
+        </span>
+      ))}
     </p>
   )
 }
 
-function ImageRenderer({ component }: { component: EmailComponent }) {
-  const styles = component.styles as ImageStyles
-  const style = stylesToReact(styles)
+function ImageRenderer({ component }: { component: ImageComponent }) {
+  const style = stylesToReact(component.styles)
 
   return (
-    <div style={{ textAlign: styles.textAlign }}>
+    <div style={{ textAlign: component.styles.textAlign }}>
       <img
-        src={component.content || 'https://picsum.photos/600/200'}
-        alt="图片"
+        src={component.content.src || 'https://picsum.photos/600/200'}
+        alt={component.content.alt || '图片'}
         style={style}
         className="image-component"
         onError={(e) => {
@@ -77,8 +94,9 @@ function ImageRenderer({ component }: { component: EmailComponent }) {
   )
 }
 
-function ButtonRenderer({ component }: { component: EmailComponent }) {
-  const styles = component.styles as ButtonStyles
+function ButtonRenderer({ component }: { component: ButtonComponent }) {
+  const { styles } = component
+
   const buttonStyle: React.CSSProperties = {
     fontSize: styles.fontSize,
     fontWeight: styles.fontWeight as React.CSSProperties['fontWeight'],
@@ -102,14 +120,14 @@ function ButtonRenderer({ component }: { component: EmailComponent }) {
   return (
     <div style={{ textAlign: styles.textAlign, marginTop: styles.marginTop, marginBottom: styles.marginBottom }}>
       <span style={buttonStyle} className="button-component">
-        {component.content || '按钮'}
+        {renderVariables(component.content.text || '按钮')}
       </span>
     </div>
   )
 }
 
-function DividerRenderer({ component }: { component: EmailComponent }) {
-  const styles = component.styles as DividerStyles
+function DividerRenderer({ component }: { component: DividerComponent }) {
+  const { styles } = component
   const style: React.CSSProperties = {
     border: 'none',
     borderTopWidth: styles.borderWidth,
@@ -125,15 +143,9 @@ function DividerRenderer({ component }: { component: EmailComponent }) {
   return <hr style={style} className="divider-component" />
 }
 
-function TableRenderer({ component }: { component: EmailComponent }) {
-  const styles = component.styles as TableStyles
-
-  const rows = component.content
-    ? component.content.split('\n').filter((r) => r.trim())
-    : ['表头1,表头2,表头3', '数据1,数据2,数据3']
-
-  const headerRow = rows[0]?.split(',') || []
-  const dataRows = rows.slice(1).map((r) => r.split(','))
+function TableRenderer({ component }: { component: TableComponent }) {
+  const { content, styles } = component
+  const { headers, rows } = content
 
   const tableStyle: React.CSSProperties = {
     width: '100%',
@@ -168,7 +180,7 @@ function TableRenderer({ component }: { component: EmailComponent }) {
     <table style={tableStyle} className="table-component">
       <thead>
         <tr>
-          {headerRow.map((cell, i) => (
+          {headers.map((cell, i) => (
             <th key={i} style={headerCellStyle}>
               {cell}
             </th>
@@ -176,7 +188,7 @@ function TableRenderer({ component }: { component: EmailComponent }) {
         </tr>
       </thead>
       <tbody>
-        {dataRows.map((row, rowIndex) => (
+        {rows.map((row, rowIndex) => (
           <tr key={rowIndex}>
             {row.map((cell, cellIndex) => (
               <td key={cellIndex} style={cellStyle}>

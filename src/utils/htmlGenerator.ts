@@ -1,215 +1,188 @@
-import type { Template, EmailComponent, HeadingStyles, TextStyles, ImageStyles, ButtonStyles, DividerStyles, TableStyles } from '../types'
+import type {
+  Template,
+  EmailComponent,
+  HeadingComponent,
+  TextComponent,
+  ImageComponent,
+  ButtonComponent,
+  DividerComponent,
+  TableComponent,
+  HeadingStyles,
+  TextStyles,
+  ImageStyles,
+  ButtonStyles,
+  DividerStyles,
+  TableStyles,
+} from '../types'
+import { stylesToInline } from './styleUtils'
 
-function inlineStyles(styles: Record<string, string>): string {
-  return Object.entries(styles)
-    .filter(([, v]) => v && v !== 'transparent')
-    .map(([k, v]) => `${k}: ${v}`)
-    .join('; ')
+function escapeHtml(text: string): string {
+  const div = document.createElement('div')
+  div.textContent = text
+  return div.innerHTML
 }
 
-function styleObject(styles: Record<string, unknown>): Record<string, string> {
-  const result: Record<string, string> = {}
-  for (const [key, value] of Object.entries(styles)) {
-    if (typeof value === 'string' && value) {
-      const cssKey = key.replace(/([A-Z])/g, '-$1').toLowerCase()
-      result[cssKey] = value
-    }
-  }
-  return result
+function renderHeading(component: HeadingComponent): string {
+  const { content, styles } = component
+  const styleAttr = stylesToInline(styles)
+  const text = escapeHtml(content.text || '标题')
+  return `<${styles.level} style="${styleAttr}">${text}</${styles.level}>`
 }
 
-function renderComponent(component: EmailComponent): string {
-  switch (component.type) {
-    case 'heading':
-      return renderHeading(component)
-    case 'text':
-      return renderText(component)
-    case 'image':
-      return renderImage(component)
-    case 'button':
-      return renderButton(component)
-    case 'divider':
-      return renderDivider(component)
-    case 'table':
-      return renderTable(component)
-    default:
-      return ''
-  }
+function renderText(component: TextComponent): string {
+  const { content, styles } = component
+  const styleAttr = stylesToInline(styles)
+  const text = escapeHtml(content.text || '').replace(/\n/g, '<br>')
+  return `<p style="${styleAttr}">${text}</p>`
 }
 
-function renderHeading(component: EmailComponent): string {
-  const s = component.styles as HeadingStyles
-  const styles = styleObject(s as unknown as Record<string, unknown>)
-  const styleAttr = inlineStyles(styles)
-  const content = escapeHtml(component.content || '标题')
-  return `<${s.level} style="${styleAttr}">${content}</${s.level}>`
-}
+function renderImage(component: ImageComponent): string {
+  const { content, styles } = component
 
-function renderText(component: EmailComponent): string {
-  const s = component.styles as TextStyles
-  const styles = styleObject(s as unknown as Record<string, unknown>)
-  const styleAttr = inlineStyles(styles)
-  const content = escapeHtml(component.content || '').replace(/\n/g, '<br>')
-  return `<p style="${styleAttr}">${content}</p>`
-}
-
-function renderImage(component: EmailComponent): string {
-  const s = component.styles as ImageStyles
-  const imgStyles = styleObject({
-    width: s.width,
-    height: s.height,
-    borderRadius: s.borderRadius,
+  const imgStyle = stylesToInline({
+    width: styles.width,
+    height: styles.height,
+    borderRadius: styles.borderRadius,
     display: 'block',
     maxWidth: '100%',
     border: '0',
-  } as Record<string, unknown>)
-  const imgStyleAttr = inlineStyles(imgStyles)
+  })
 
-  const wrapperStyles = styleObject({
-    textAlign: s.textAlign,
-    marginTop: s.marginTop,
-    marginBottom: s.marginBottom,
-    marginLeft: s.marginLeft,
-    marginRight: s.marginRight,
-    backgroundColor: s.backgroundColor,
-    paddingTop: s.paddingTop,
-    paddingBottom: s.paddingBottom,
-    paddingLeft: s.paddingLeft,
-    paddingRight: s.paddingRight,
-  } as Record<string, unknown>)
-  const wrapperStyleAttr = inlineStyles(wrapperStyles)
+  const wrapperStyle = stylesToInline({
+    textAlign: styles.textAlign,
+    marginTop: styles.marginTop,
+    marginBottom: styles.marginBottom,
+    marginLeft: styles.marginLeft,
+    marginRight: styles.marginRight,
+    backgroundColor: styles.backgroundColor,
+    paddingTop: styles.paddingTop,
+    paddingBottom: styles.paddingBottom,
+    paddingLeft: styles.paddingLeft,
+    paddingRight: styles.paddingRight,
+  })
 
-  const src = component.content || 'https://picsum.photos/600/200'
-  return `<div style="${wrapperStyleAttr}"><img src="${src}" alt="图片" style="${imgStyleAttr}" /></div>`
+  const src = content.src || 'https://picsum.photos/600/200'
+  const alt = content.alt || '图片'
+  return `<div style="${wrapperStyle}"><img src="${src}" alt="${alt}" style="${imgStyle}" /></div>`
 }
 
-function renderButton(component: EmailComponent): string {
-  const s = component.styles as ButtonStyles
-  const btnStyles = styleObject({
-    fontSize: s.fontSize,
-    fontWeight: s.fontWeight,
-    color: s.color,
-    fontFamily: s.fontFamily,
-    backgroundColor: s.backgroundColor,
-    borderRadius: s.borderRadius,
-    paddingTop: s.paddingTop,
-    paddingBottom: s.paddingBottom,
-    paddingLeft: s.paddingLeft,
-    paddingRight: s.paddingRight,
-    borderWidth: s.borderWidth,
-    borderColor: s.borderColor,
+function renderButton(component: ButtonComponent): string {
+  const { content, styles } = component
+  const href = content.href || '#'
+  const text = escapeHtml(content.text || '按钮')
+
+  const btnStyle = stylesToInline({
+    fontSize: styles.fontSize,
+    fontWeight: styles.fontWeight,
+    color: styles.color,
+    fontFamily: styles.fontFamily,
+    backgroundColor: styles.backgroundColor,
+    borderRadius: styles.borderRadius,
+    paddingTop: styles.paddingTop,
+    paddingBottom: styles.paddingBottom,
+    paddingLeft: styles.paddingLeft,
+    paddingRight: styles.paddingRight,
+    borderWidth: styles.borderWidth,
+    borderColor: styles.borderColor,
     borderStyle: 'solid',
     display: 'inline-block',
     textDecoration: 'none',
     lineHeight: '1',
     msoPaddingAlt: '0',
-    msoBorderHeight: s.paddingTop + ' ' + s.paddingBottom,
-    msoBorderWidth: s.paddingLeft + ' ' + s.paddingRight,
-  } as Record<string, unknown>)
-  const btnStyleAttr = inlineStyles(btnStyles)
+    msoBorderHeight: `${styles.paddingTop} ${styles.paddingBottom}`,
+    msoBorderWidth: `${styles.paddingLeft} ${styles.paddingRight}`,
+  })
 
-  const wrapperStyles = styleObject({
-    textAlign: s.textAlign,
-    marginTop: s.marginTop,
-    marginBottom: s.marginBottom,
-    marginLeft: s.marginLeft,
-    marginRight: s.marginRight,
-  } as Record<string, unknown>)
-  const wrapperStyleAttr = inlineStyles(wrapperStyles)
+  const wrapperStyle = stylesToInline({
+    textAlign: styles.textAlign,
+    marginTop: styles.marginTop,
+    marginBottom: styles.marginBottom,
+    marginLeft: styles.marginLeft,
+    marginRight: styles.marginRight,
+  })
 
-  const content = escapeHtml(component.content || '按钮')
-  return `<div style="${wrapperStyleAttr}">
+  return `<div style="${wrapperStyle}">
   <!--[if mso]>
-  <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="#" style="height:40px;v-text-anchor:middle;width:120px;" arcsize="10%" strokecolor="${s.borderColor}" fillcolor="${s.backgroundColor}">
+  <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="height:40px;v-text-anchor:middle;width:120px;" arcsize="10%" strokecolor="${styles.borderColor}" fillcolor="${styles.backgroundColor}">
     <w:anchorlock/>
-    <center style="color:${s.color};font-family:${s.fontFamily};font-size:${s.fontSize};font-weight:${s.fontWeight};">${content}</center>
+    <center style="color:${styles.color};font-family:${styles.fontFamily};font-size:${styles.fontSize};font-weight:${styles.fontWeight};">${text}</center>
   </v:roundrect>
   <![endif]-->
-  <a href="#" style="${btnStyleAttr}">${content}</a>
+  <a href="${href}" style="${btnStyle}">${text}</a>
 </div>`
 }
 
-function renderDivider(component: EmailComponent): string {
-  const s = component.styles as DividerStyles
-  const styles = styleObject({
-    borderTopWidth: s.borderWidth,
-    borderTopColor: s.borderColor,
-    borderTopStyle: s.borderStyle,
-    marginTop: s.marginTop,
-    marginBottom: s.marginBottom,
-    marginLeft: s.marginLeft,
-    marginRight: s.marginRight,
-    backgroundColor: s.backgroundColor,
-    paddingTop: s.paddingTop,
-    paddingBottom: s.paddingBottom,
-    paddingLeft: s.paddingLeft,
-    paddingRight: s.paddingRight,
+function renderDivider(component: DividerComponent): string {
+  const { styles } = component
+  const styleAttr = stylesToInline({
+    borderTopWidth: styles.borderWidth,
+    borderTopColor: styles.borderColor,
+    borderTopStyle: styles.borderStyle,
+    marginTop: styles.marginTop,
+    marginBottom: styles.marginBottom,
+    marginLeft: styles.marginLeft,
+    marginRight: styles.marginRight,
+    backgroundColor: styles.backgroundColor,
+    paddingTop: styles.paddingTop,
+    paddingBottom: styles.paddingBottom,
+    paddingLeft: styles.paddingLeft,
+    paddingRight: styles.paddingRight,
     borderLeft: '0',
     borderRight: '0',
     borderBottom: '0',
     width: '100%',
-  } as Record<string, unknown>)
-  const styleAttr = inlineStyles(styles)
+  })
   return `<hr style="${styleAttr}" />`
 }
 
-function renderTable(component: EmailComponent): string {
-  const s = component.styles as TableStyles
+function renderTable(component: TableComponent): string {
+  const { content, styles } = component
+  const { headers, rows } = content
 
-  const rows = component.content
-    ? component.content.split('\n').filter((r) => r.trim())
-    : ['表头1,表头2,表头3', '数据1,数据2,数据3']
-
-  const headerRow = rows[0]?.split(',') || []
-  const dataRows = rows.slice(1).map((r) => r.split(','))
-
-  const tableStyles = styleObject({
+  const tableStyle = stylesToInline({
     width: '100%',
     borderCollapse: 'collapse',
-    fontSize: s.fontSize,
-    fontFamily: s.fontFamily,
-    marginTop: s.marginTop,
-    marginBottom: s.marginBottom,
-    marginLeft: s.marginLeft,
-    marginRight: s.marginRight,
-    textAlign: s.textAlign,
+    fontSize: styles.fontSize,
+    fontFamily: styles.fontFamily,
+    marginTop: styles.marginTop,
+    marginBottom: styles.marginBottom,
+    marginLeft: styles.marginLeft,
+    marginRight: styles.marginRight,
+    textAlign: styles.textAlign,
     msoTableLspace: '0',
     msoTableRspace: '0',
-  } as Record<string, unknown>)
-  const tableStyleAttr = inlineStyles(tableStyles)
+  })
 
-  const thStyles = styleObject({
-    backgroundColor: s.headerBackgroundColor,
-    color: s.headerTextColor,
-    padding: s.cellPadding,
-    borderWidth: s.borderWidth,
-    borderColor: s.borderColor,
+  const thStyle = stylesToInline({
+    backgroundColor: styles.headerBackgroundColor,
+    color: styles.headerTextColor,
+    padding: styles.cellPadding,
+    borderWidth: styles.borderWidth,
+    borderColor: styles.borderColor,
     borderStyle: 'solid',
     fontWeight: 'bold',
     msoPaddingAlt: '0',
-  } as Record<string, unknown>)
-  const thStyleAttr = inlineStyles(thStyles)
+  })
 
-  const tdStyles = styleObject({
-    padding: s.cellPadding,
-    borderWidth: s.borderWidth,
-    borderColor: s.borderColor,
+  const tdStyle = stylesToInline({
+    padding: styles.cellPadding,
+    borderWidth: styles.borderWidth,
+    borderColor: styles.borderColor,
     borderStyle: 'solid',
     msoPaddingAlt: '0',
-  } as Record<string, unknown>)
-  const tdStyleAttr = inlineStyles(tdStyles)
+  })
 
-  let html = `<table style="${tableStyleAttr}" cellpadding="0" cellspacing="0" border="0">`
+  let html = `<table style="${tableStyle}" cellpadding="0" cellspacing="0" border="0">`
   html += '<thead><tr>'
-  headerRow.forEach((cell) => {
-    html += `<th style="${thStyleAttr}">${escapeHtml(cell)}</th>`
+  headers.forEach((cell) => {
+    html += `<th style="${thStyle}">${escapeHtml(cell)}</th>`
   })
   html += '</tr></thead>'
   html += '<tbody>'
-  dataRows.forEach((row) => {
+  rows.forEach((row) => {
     html += '<tr>'
     row.forEach((cell) => {
-      html += `<td style="${tdStyleAttr}">${escapeHtml(cell)}</td>`
+      html += `<td style="${tdStyle}">${escapeHtml(cell)}</td>`
     })
     html += '</tr>'
   })
@@ -218,14 +191,27 @@ function renderTable(component: EmailComponent): string {
   return html
 }
 
-function escapeHtml(text: string): string {
-  const div = document.createElement('div')
-  div.textContent = text
-  return div.innerHTML
-}
-
 export function generateHtml(template: Template): string {
-  const bodyHtml = template.components.map(renderComponent).join('\n')
+  const bodyHtml = template.components
+    .map((comp) => {
+      switch (comp.type) {
+        case 'heading':
+          return renderHeading(comp)
+        case 'text':
+          return renderText(comp)
+        case 'image':
+          return renderImage(comp)
+        case 'button':
+          return renderButton(comp)
+        case 'divider':
+          return renderDivider(comp)
+        case 'table':
+          return renderTable(comp)
+        default:
+          return ''
+      }
+    })
+    .join('\n')
 
   const html = `<!DOCTYPE html>
 <html lang="zh-CN">
